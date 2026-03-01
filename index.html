@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>NEON PRECISION</title>
+    <style>
+        body { margin: 0; background: #000; overflow: hidden; touch-action: none; font-family: sans-serif; }
+        canvas { display: block; }
+    </style>
+</head>
+<body>
+    <canvas id="g"></canvas>
+    <script>
+        const canvas = document.getElementById('g');
+        const ctx = canvas.getContext('2d');
+        
+        let state = "HOME"; 
+        let level = 1;
+        let pBall = { x: 0, y: 0, vx: 0, vy: 0, speed: 5 };
+        let bBall = { x: 0, y: 0, vx: 0, vy: 0, speed: 5 };
+        let pPaddle = { x: 0, w: 100, h: 18 };
+        let bPaddle = { x: 0, w: 100, h: 18 };
+        let pBricks = [], bBricks = [];
+
+        function resize() {
+            canvas.width = window.innerWidth || 360;
+            canvas.height = window.innerHeight || 640;
+            pPaddle.x = canvas.width / 2 - 50;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        function initLevel(lvl) {
+            level = lvl;
+            pBricks = [];
+            const rows = 2 + lvl;
+            const cols = 5;
+            const bW = (canvas.width - 20) / cols;
+            for(let r=0; r < Math.min(rows, 8); r++) {
+                for(let c=0; c<cols; c++) {
+                    pBricks.push({ x: 10 + c*bW, y: 70 + r*25, w: bW-4, h: 18, active: true, color: r });
+                }
+            }
+            pBall.x = canvas.width / 2;
+            pBall.y = canvas.height / 2 + 50;
+            pBall.speed = 5 + (lvl * 0.4);
+            pBall.vx = 0; // Starts straight up
+            pBall.vy = -pBall.speed;
+            state = "SOLO";
+        }
+
+        function initRace(diff) {
+            level = diff;
+            pBricks = []; bBricks = [];
+            const bW = (canvas.width - 20) / 5;
+            for(let c=0; c<5; c++) {
+                pBricks.push({ x: 10 + c*bW, y: canvas.height/2 + 100, w: bW-4, h: 20, active: true });
+                bBricks.push({ x: 10 + c*bW, y: 50, w: bW-4, h: 20, active: true });
+            }
+            pBall.x = canvas.width/2; pBall.y = canvas.height/2 + 30;
+            bBall.x = canvas.width/2; bBall.y = canvas.height/2 - 30;
+            pBall.speed = 6; bBall.speed = 6;
+            pBall.vx = 0; pBall.vy = 6;
+            bBall.vx = 0; bBall.vy = -6;
+            state = "RACE";
+        }
+
+        function handleInput(x, y) {
+            if (state === "HOME") {
+                if (y > 180 && y < 240) initLevel(1);
+                if (y > 270 && y < 320) initRace(1);
+                if (y > 330 && y < 380) initRace(3);
+            } else if (state === "WIN" || state === "FAIL") {
+                if (y > 350 && y < 410) (state === "WIN" && pBricks.length > 0) ? initLevel(level + 1) : initLevel(level);
+                if (y > 430 && y < 490) state = "HOME";
+            } else {
+                pPaddle.x = x - pPaddle.w/2;
+            }
+        }
+
+        window.addEventListener('mousedown', (e) => handleInput(e.clientX, e.clientY));
+        window.addEventListener('touchstart', (e) => {
+            handleInput(e.touches[0].clientX, e.touches[0].clientY);
+            e.preventDefault();
+        }, {passive: false});
+        window.addEventListener('touchmove', (e) => {
+            pPaddle.x = e.touches[0].clientX - pPaddle.w/2;
+            e.preventDefault();
+        }, {passive: false});
+
+        function moveBall(b, pad, brks, isP) {
+            b.x += b.vx; b.y += b.vy;
+            if (b.x < 0 || b.x > canvas.width) b.vx *= -1;
+            if (b.y < 0 || b.y > canvas.height) b.vy *= -1;
+
+            let padY = isP ? canvas.height - 60 : 30;
+            
+            // THE AIMING LOGIC
+            let collision = isP ? (b.y > padY - 10 && b.y < padY + 5) : (b.y < padY + 10 && b.y > padY - 5);
+            
+            if (collision && b.x > pad.x && b.x < pad.x + pad.w) {
+                // 1. Calculate hit point (-1 to 1)
+                let hitPoint = (b.x - (pad.x + pad.w/2)) / (pad.w/2);
+                // 2. Map hit point to an angle (max 60 degrees)
+                let maxAngle = Math.PI / 3; 
+                let angle = hitPoint * maxAngle;
+                
+                b.vx = b.speed * Math.sin(angle);
+                b.vy = (isP ? -1 : 1) * b.speed * Math.cos(angle);
+            }
+
+            brks.forEach(br => {
+                if (br.active && b.x > br.x && b.x < br.x + br.w && b.y > br.y && b.y < br.y + br.h) {
+                    br.active = false; b.vy *= -1;
+                }
+            });
+        }
+
+        function loop() {
+            ctx.fillStyle = "black";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            if (state === "HOME") {
+                ctx.fillStyle = "#0ff"; ctx.textAlign = "center"; ctx.font = "bold 35px Arial";
+                ctx.fillText("NEON AIM", canvas.width/2, 100);
+                drawBox(180, 220, 60, "#0088ff", "START CAMPAIGN");
+                drawBox(270, 220, 50, "#00ff88", "RACE: EASY");
+                drawBox(330, 220, 50, "#ff4400", "RACE: HARD");
+            } 
+            else if (state === "SOLO" || state === "RACE") {
+                moveBall(pBall, pPaddle, pBricks, true);
+                ctx.fillStyle = "#0ff"; ctx.fillRect(pPaddle.x, canvas.height - 60, pPaddle.w, pPaddle.h);
+                ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(pBall.x, pBall.y, 8, 0, Math.PI*2); ctx.fill();
+                pBricks.forEach(b => { if(b.active) { ctx.fillStyle = `hsl(${b.color*40}, 100%, 50%)`; ctx.fillRect(b.x, b.y, b.w, b.h); }});
+
+                if (state === "RACE") {
+                    let botSpeed = level === 1 ? 4 : 8;
+                    if (bBall.x > bPaddle.x + bPaddle.w/2) bPaddle.x += botSpeed;
+                    else bPaddle.x -= botSpeed;
+                    moveBall(bBall, bPaddle, bBricks, false);
+                    ctx.fillStyle = "#f0f"; ctx.fillRect(bPaddle.x, 30, bPaddle.w, bPaddle.h);
+                    ctx.beginPath(); ctx.arc(bBall.x, bBall.y, 8, 0, Math.PI*2); ctx.fill();
+                    bBricks.forEach(b => { if(b.active) { ctx.fillStyle = "magenta"; ctx.fillRect(b.x, b.y, b.w, b.h); }});
+                }
+                if (pBricks.every(b => !b.active)) state = "WIN";
+                if (pBall.y > canvas.height || (state === "RACE" && bBricks.every(b => !b.active))) state = "FAIL";
+            } 
+            else if (state === "WIN" || state === "FAIL") {
+                ctx.fillStyle = "white"; ctx.textAlign = "center"; ctx.font = "40px Arial";
+                ctx.fillText(state === "WIN" ? "VICTORY" : "DEFEAT", canvas.width/2, 250);
+                drawBox(350, 220, 60, state === "WIN" ? "#0f4" : "#f44", state === "WIN" ? "NEXT LEVEL" : "RETRY");
+                drawBox(430, 220, 60, "#444", "HOME");
+            }
+            requestAnimationFrame(loop);
+        }
+
+        function drawBox(y, w, h, col, txt) {
+            ctx.fillStyle = col; ctx.fillRect(canvas.width/2 - w/2, y, w, h);
+            ctx.fillStyle = "white"; ctx.font = "bold 20px Arial"; ctx.fillText(txt, canvas.width/2, y + h/2 + 7);
+        }
+
+        loop();
+    </script>
+</body>
+</html>
